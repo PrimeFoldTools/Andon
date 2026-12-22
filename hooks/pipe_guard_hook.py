@@ -19,8 +19,10 @@ Everything else is allowed, including `set -o pipefail; pytest | tail -3`, a bar
 tokenize are allowed: the Stop hook still withholds credit from them.
 
 What it does NOT see (it allows these): a verification inside `bash -c "..."`, `$(...)`,
-a script, a Makefile target or an alias; a group piped as a whole (`{ pytest; } | tail`,
-`(pytest) | tail`); a `set -o pipefail` that runs in a subshell or may be skipped
+a script, a Makefile target or an alias; a test command held in a shell variable
+(`T=pytest; $T -q | tail -1`); a call to a shell function that runs
+the tests (`t() { pytest -q; }; t | tail -1`); a brace group piped as a whole
+(`{ pytest; } | tail`); a `set -o pipefail` that runs in a subshell or may be skipped
 (`(set -o pipefail); ...`, `false && set -o pipefail; ...`); a wrapper option it does not
 know that takes a value (`uv run --some-new-flag X pytest`). Heredoc bodies are skipped as
 data, including an unquoted one whose `$(...)` the shell would run. A deny costs one rerun.
