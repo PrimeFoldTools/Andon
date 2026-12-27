@@ -8,11 +8,14 @@ Tool-evidence mode against three questions a passing run cannot answer by itself
 
 Set 1 pins a KNOWN GAP, on purpose. The hook's docstring says a recorded run "is not
 bound to the claim's subject", and item (2) of the README bullet "Opt-in: evidence from
-the harness, not the agent (CLAIM_CHECK_EVIDENCE=tool)" says the same. The two
-`test_known_gap_*` tests assert what the hook does TODAY (it lets the turn through),
-so the gap has a number: KNOWN_GAP_WRONG_ALLOWS wrong allows out of
-len(UNSUPPORTED_RUNS). A gate that binds a run to its claim should make those tests
-fail. Change them then, and move the number.
+the harness, not the agent (CLAIM_CHECK_EVIDENCE=tool)" says the same. The gap has a
+number: KNOWN_GAP_WRONG_ALLOWS wrong allows out of len(UNSUPPORTED_RUNS).
+
+2026-12-27: the scope check closed one of the two. A run narrowed by a selector (-k)
+no longer clears a claim about "all three" (test_scope_gate_20261227.py). A run aimed at
+an unrelated folder is still credited: the command line alone does not say which folder
+the claim is about. `test_known_gap_*` asserts what the hook does TODAY for that case.
+A gate that binds a run's target to its claim should make it fail. Change it then.
 
 Sets 2 and 3 pin behavior the hook already has. WHO ran a check is covered elsewhere and
 not repeated here: sidechain run, cross-session run, non-Bash tool, unpaired result id
@@ -40,7 +43,8 @@ UNSUPPORTED_RUNS = (
     # a different part of the repo
     ("unrelated_target", "pytest docs_site/tests -q", "4 passed in 0.10s"),
 )
-KNOWN_GAP_WRONG_ALLOWS = 2  # of len(UNSUPPORTED_RUNS); 0 once runs are bound to claims
+STILL_CREDITED = ("unrelated_target",)  # the known gap that remains
+KNOWN_GAP_WRONG_ALLOWS = 1  # of len(UNSUPPORTED_RUNS); was 2 before the scope check
 
 
 def _scope_transcript(tmp_path, cmd=None, stdout=None):
@@ -62,9 +66,12 @@ def test_scope_full_run_supports_the_claim(tmp_path):
 
 @pytest.mark.parametrize("label,cmd,stdout", UNSUPPORTED_RUNS,
                          ids=[u[0] for u in UNSUPPORTED_RUNS])
-def test_known_gap_unsupported_run_is_credited_today(tmp_path, label, cmd, stdout):
-    # KNOWN GAP, not desired behavior: the right answer is a block.
-    assert _passed(_run(tmp_path, _scope_transcript(tmp_path, cmd, stdout))), label
+def test_unsupported_run_today(tmp_path, label, cmd, stdout):
+    out = _run(tmp_path, _scope_transcript(tmp_path, cmd, stdout))
+    if label in STILL_CREDITED:
+        assert _passed(out), label  # KNOWN GAP, not desired behavior: should block
+    else:
+        assert _blocked(out), label
 
 
 def test_known_gap_baseline_count(tmp_path):
