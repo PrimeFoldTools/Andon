@@ -10,6 +10,8 @@ A Lean *quality system* for AI-assisted work — operators turn recurring defect
 
 *Not affiliated with [Andon Labs](https://andonlabs.com) (the AI-agent evaluation company). Same Lean word, different project — this is a solo, open-source operating kit.*
 
+**Help improve Andon.** Encountered an AI agent failure that Andon didn't catch? Open an issue or share your experience at [primefoldtools@gmail.com](mailto:primefoldtools@gmail.com).
+
 ---
 
 ## The problem
@@ -259,6 +261,16 @@ The ledger holds failure modes someone has hit before, so a new one won't be in 
 ## Want more checks?
 
 By default, Andon's hook asks one question: does a "done" have a recent same-session log entry that shares words with it? Andon also has a block mode and an optional mode that checks for a passing run the harness recorded. The Verification Kit, three paid Stop hooks for Claude Code, asks three others. Does the log hold proof text (an exit code, commit id, test count or HTTP status)? Does each hard number appear in the session's record? Does the message narrate more tool actions than it made? All three warn by default. $27 one-time, 30-day refund: [primefold.tools/built.html](https://primefold.tools/built.html).
+
+---
+
+## Beyond Andon
+
+Building AI-powered workflows, integrating agents into your business, or struggling to make automated systems reliable?
+
+Andon is part of my broader work in applied AI, automation, systems design and operational reliability.
+
+Explore [PrimeFold Tools](https://primefold.tools) or contact me at [primefoldtools@gmail.com](mailto:primefoldtools@gmail.com).
 
 ---
 
