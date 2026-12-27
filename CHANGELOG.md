@@ -19,6 +19,20 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
   check reads the flag, not the expression, so "Both instances are fixed" after
   `pytest -k "first or second"` is refused. Tests:
   `hooks/tests/test_scope_gate_20261227.py`.
+- **Scope check, second pass after two outside reviews.** The first version let common
+  narrowed runs through and blocked honest part-claims. Fixed: a passing linter no
+  longer widens a narrowed test run; a whole-word must be the claim's subject or
+  object, or count the tests, so "fixed for both browsers" and "fixed (I have not run
+  the full suite yet)" pass; more selectors are read (named `unittest` tests, `cargo
+  test --lib`, `go test -short`, `pytest @file`, `GTEST_FILTER=`, more `npm test --`
+  flags), also behind an allowlisted wrapper (`uv run pytest`); a hard-wrapped
+  sentence and a period inside a code span no longer hide the whole-word; a lower-case
+  `npm_config_*=` on an `&&` tail earns no credit; `go test -test.list` earns no
+  credit. The claim check is now linear in message size (a 640 KB one-sentence message
+  took minutes, now under a second). Declined and pinned as known limits: `npm test --
+  -t 5000` (timeout or jest name pattern, the runner is hidden), `tox -e` / `nox -s`
+  (an environment, not a subset), a quoted subject. Tests:
+  `hooks/tests/test_scope_review_20261227.py`.
 
 ## v0.1.2 — Pipe guard, tool-evidence stale-run checks (2026-11-09)
 
