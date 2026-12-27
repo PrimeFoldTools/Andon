@@ -152,6 +152,8 @@ A listed command that runs **zero** tests can still exit 0 and be credited: `pyt
 
 **What it does not do** is in the README's *Known limits*: the transcript is still a file the agent's Bash could write, a run is not tied to the claim's subject, and a passing run of a meaningless test still passes.
 
+**Scope check (one part of "tied to the claim").** If every passing run still standing was narrowed by a selector on its command line (`-k`, `-m`, `file.py::test`, `--deselect`, `--ignore`, `--sw`, `go test -run/-skip`, `npm test -- -t/--grep`, `cargo test -- --skip`, `ctest -R/-E/-L`), a claim sentence that says *all*, *every*, *each*, *both*, *entire*, *whole* or *full suite* is not cleared. The agent can run the verification without the selector, or narrow the claim to what the run covered. A full run anywhere in the window, with no file change after it, clears the claim. A line with two runs counts as full when either is (`pytest -k a && pytest -q`). `npm test -- -t 5000` is read as a timeout, not a name pattern. "All done.", "All set.", "not all", "first of all" and a word inside code, a path, a flag or double quotes do not count as claims about the whole. It can refuse a true claim: the check reads the flag, not the expression, so "Both instances are fixed" after `pytest -k "first or second"` is refused, and so is "All tests pass" in a project whose normal run is `pytest -m "not slow"`. Run without the selector, reword the claim, or stay in `warn` mode. Not checked: which folder or package a run was aimed at, a subset chosen by config or a script, and a claim about the whole that uses none of those words.
+
 ### Which message is checked
 
 The hook checks the text of the turn's final assistant message. It gets that text in this order:

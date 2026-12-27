@@ -6,6 +6,20 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
 
 ## Unreleased
 
+- **Tool evidence: a narrowed run no longer clears a claim about the whole.** In
+  `CLAIM_CHECK_EVIDENCE=tool` and `both`, "All three instances are fixed" after
+  `pytest -k first_instance` is now refused; before, any passing run cleared it. The
+  check reads the selector off the recorded command line (`-k`, `-m`, `file.py::test`,
+  `--deselect`, `--ignore`, `go test -run`, `npm test -- -t` and others) and looks for
+  *all / every / each / both / entire / whole / full suite* in the claim's own sentence.
+  A full run in the window still clears it, and so does a claim about the part
+  ("The first instance is fixed"). Log mode is unchanged. Still credited, and pinned by
+  tests as known limits: a run aimed at an unrelated folder or package, and a claim
+  about the whole that uses none of those words. Known false block, also pinned: the
+  check reads the flag, not the expression, so "Both instances are fixed" after
+  `pytest -k "first or second"` is refused. Tests:
+  `hooks/tests/test_scope_gate_20261227.py`.
+
 ## v0.1.2 — Pipe guard, tool-evidence stale-run checks (2026-11-09)
 
 - **New: pipe guard, a PreToolUse hook that stops a test run whose exit status would lie.**
