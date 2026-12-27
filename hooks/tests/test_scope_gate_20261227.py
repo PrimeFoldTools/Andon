@@ -47,6 +47,7 @@ NARROWED = (
     "ctest --rerun-failed",
     "npm run test -- --grep first",
     "cargo test -- --skip slow",
+    "cargo test first_instance",   # a positional word is cargo's name filter
     "ctest -R first",
 )
 NOT_NARROWED = (
@@ -189,7 +190,6 @@ def test_both_mode_applies_the_scope_check(tmp_path):
     # the command line does not say which folder the claim is about
     ("unrelated_folder", WHOLE, "pytest docs_site/tests -q"),
     ("one_go_package", WHOLE, "go test ./pkg/first"),
-    ("cargo_name_filter", WHOLE, "cargo test first_instance"),
     # a whole claim with no whole-word in its sentence
     ("no_quantifier", "The three instances are fixed.", NARROWED[0]),
 ))

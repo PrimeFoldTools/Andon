@@ -33,6 +33,25 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
   -t 5000` (timeout or jest name pattern, the runner is hidden), `tox -e` / `nox -s`
   (an environment, not a subset), a quoted subject. Tests:
   `hooks/tests/test_scope_review_20261227.py`.
+- **Scope check, third pass after a second round of the same two reviews.** Regressions
+  from the second pass fixed: `pytest --cov -k auth` (an optional value no longer
+  swallows the selector), "All remaining bugs are fixed", "fixed across the entire
+  codebase", a subject with an aside ("All three bugs — auth included — are fixed"),
+  `unittest --durations 5`, `go test -short=false`. Newly read as narrowed: `cargo test
+  NAME`, `unittest discover -pPATTERN`, jest's dashed spellings (`--only-changed`),
+  `ctest --tests-information`, and `-t`/`-f` when jest is named (`npx jest -t 1`). A
+  wrapper resolves to the last runner it names (`pnpm exec pytest`, `yarn eslint`).
+  `GTEST_FILTER=` counts only for make, ctest and unknown runners, and `*` selects
+  everything. No longer refused: "I fixed the login bug for both browsers", "fixed; I
+  still need to run the full suite", "fixed; all integration tests are still failing",
+  "After reviewing all three files, only the handler is fixed". **A run that names its
+  test files** (`pytest tests/test_login.py`, `npm test -- a.test.js`) is a new middle
+  case: it clears "both bugs are fixed" and fails only a claim about the tests ("every
+  test passes", "the full suite is green"). In 30 days of the maintainer's own
+  transcripts, 71 of 84 narrowed runs were of this kind. Declined and pinned: "I read
+  the entire file and the bug is fixed" is refused after a selector run; a passing
+  `ruff check --fix` after a narrowed test run is credited (the fix is an edit, so the
+  test run is stale and the linter stands alone).
 
 ## v0.1.2 — Pipe guard, tool-evidence stale-run checks (2026-11-09)
 

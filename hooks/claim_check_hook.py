@@ -1180,17 +1180,20 @@ def _lex(command):
 # "uv run pytest", "poetry run pytest", "npx jest", "pnpm exec vitest".
 _RUNNER_KEYS = {
     "pytest": "pytest", "py.test": "pytest", "unittest": "unittest", "tox": "tox",
-    "nox": "nox", "npm": "npm", "pnpm": "npm", "yarn": "npm", "jest": "npm",
-    "vitest": "npm", "mocha": "npm", "ava": "npm", "playwright": "npm", "cargo": "cargo",
+    "nox": "nox", "npm": "npm", "pnpm": "npm", "yarn": "npm", "jest": "jest",
+    "vitest": "vitest", "mocha": "mocha", "ava": "ava", "playwright": "playwright",
+    "cargo": "cargo",
     "go": "go", "make": "make", "ctest": "ctest", "ruff": "ruff", "mypy": "mypy",
     "flake8": "flake8", "tsc": "tsc", "eslint": "eslint",
 }
 
 
 def _tool_key(prefix):
-    if prefix[0] == "python" and len(prefix) >= 3:
+    # the LAST runner named: "pnpm exec pytest" is pytest, "yarn eslint" is eslint
+    hit = next((_RUNNER_KEYS[t] for t in reversed(prefix) if t in _RUNNER_KEYS), None)
+    if hit is None and prefix[0] == "python" and len(prefix) >= 3:
         return prefix[2]
-    return next((_RUNNER_KEYS[t] for t in prefix if t in _RUNNER_KEYS), prefix[0])
+    return hit or prefix[0]
 
 
 def _flag_banned(word, long_banned, letters, abbrev, fold=False):
@@ -1320,16 +1323,29 @@ _NARROW_RULES = {
                          "--bench", "--benches", "--exclude")), "", ""),
     "ctest": (frozenset(("--tests-regex", "--exclude-regex", "--label-regex",
                          "--label-exclude", "--rerun-failed", "--tests-from-file",
-                         "--exclude-from-file")), "RELI", ""),
+                         "--exclude-from-file", "--tests-information")), "RELI", ""),
 }
+# a runner named on the command line (npx jest, vitest run) reads the same selectors
+_JS_RUNNERS = ("jest", "vitest", "mocha", "ava", "playwright")
+for _js in _JS_RUNNERS:
+    _NARROW_RULES[_js] = _NARROW_RULES["npm"]
+# jest spells its flags both ways: --onlyChanged and --only-changed
+_NPM_LONG_FOLDED = frozenset(f.lower().replace("-", "") for f in _NARROW_RULES["npm"][0])
+_JS_TEST_FILE = re.compile(r"(?i)\.(?:test|spec)\.[cm]?[jt]sx?(?::\d+)?$")
+# cargo flags whose NEXT word is their value, before and after "--"
+_CARGO_VALUE = frozenset((
+    "-p", "--package", "--features", "-F", "--target", "--profile", "--manifest-path",
+    "-j", "--jobs", "--color", "--message-format", "--config", "-Z", "--target-dir",
+    "--exclude", "--test", "--bin", "--example", "--bench", "--test-threads", "--skip",
+    "--format", "--logfile", "--shuffle-seed", "--report-time"))
 _ARGPARSE_TOOLS = ("pytest",)  # accept unambiguous long-flag prefixes
-# pytest long flags whose NEXT word is their value: `--log-format "-m %(message)s"` and
-# `--junit-prefix -main` are not selectors.
+# pytest long flags whose NEXT word is their value: `--log-format "-m %(message)s"` is
+# not a selector. --cov is not listed: its value is optional (`--cov -k auth` selects).
 _PYTEST_VALUE_LONG = frozenset((
     "--log-format", "--log-date-format", "--log-level", "--log-cli-level",
     "--log-cli-format", "--log-cli-date-format", "--log-file", "--log-file-level",
     "--log-file-format", "--log-file-date-format", "--junit-xml", "--junitxml",
-    "--junit-prefix", "--basetemp", "--rootdir", "--confcutdir", "--cov", "--cov-report",
+    "--junit-prefix", "--basetemp", "--rootdir", "--confcutdir", "--cov-report",
     "--cov-config", "--cov-fail-under", "--tb", "--durations", "--durations-min",
     "--maxfail", "--color", "--import-mode", "--capture", "--show-capture",
     "--pythonwarnings", "--html", "--timeout", "--dist", "--numprocesses", "--maxprocesses",
@@ -1351,13 +1367,12 @@ _DURATION = re.compile(r"(?i)^\d+(?:\.\d+)?\s*(?:ms|msecs?|milliseconds?|s|secs?
 
 # ---- which claim sentences speak for the whole ----
 # Phrases where the word does not speak for the whole are blanked first: "All done.",
-# "not all", "first of all", "at all", "once and for all", "all other instances".
+# "not all", "first of all", "at all", "once and for all".
 _NOT_WHOLE = re.compile(
     r"(?i)\ball\s+(?:done|set|good|right)\b"
     r"(?=\s*(?:[.,;:!?)\]*_]|$|—|–|-\s|(?:now|here|then|to|with)\b))"
     r"|\ball\s+in\s+all\b|\bonce\s+and\s+for\s+all\b|\ball\s+of\s+a\s+sudden\b|\ball\s+but\b"
     r"|\b(?:not|almost|nearly|first\s+of|most\s+of|best\s+of|worst\s+of)\s+all\b"
-    r"|\b(?:all|every|each)\s+(?:(?:of\s+)?the\s+)?(?:others?|remaining|else)\b"
     r"|\ball\s+that\s+(?:remains|is\s+left)\b|\beach\s+other\b"
     r"|\b(?:at|after|above)\s+all"
     r"(?=\s*(?:[,.;:!?)]|$)|\s+(?:that|this|anymore|any\s+more|now|yet)\b)")
@@ -1369,28 +1384,46 @@ _SLASH_JOIN = re.compile(r"(?i)\b(?:all|every|entire|whole|each|both|full)(/)"
                          r"(?=(?:all|every|entire|whole|each|both|full)\b)")
 # the word counts the tests themselves: "all tests", "every unit test", "the whole suite"
 _TESTISH = re.compile(r"(?i)\s+(?:of\s+)?(?:the\s+)?(?:\w+\s+){0,2}"
-                      r"(?:tests?|specs?|checks?|suites?|test\s+cases?)\b")
+                      r"(?:tests?|specs?|suites?|test\s+cases?)\b")
 _FULL_SUITE = re.compile(r"(?i)full\b.*\bsuite$")
-# "I have not run the full suite", "without running all tests": an honest disclaimer
-_NEGATED = re.compile(r"(?i)(?:\bnot\b|n['’]t\b|\bnever\b|\bwithout\b|\byet\s+to\b)[^.;,:]*$")
+# ... unless the sentence says they were NOT run, or are not passing: "I have not run the
+# full suite", "without running all tests", "I still need to run the whole suite",
+# "all integration tests are still failing"
+_NOT_RUN = re.compile(
+    r"(?i)(?:\bnot\b|n['’]t\b|\bnever\b|\bwithout\b|\byet\s+to\b|\bneeds?\s+to\b"
+    r"|\bwill\b|\bgoing\s+to\b|\bskipp\w+|\bbefore\b|\bnext\b|\bstill\s+to\b)[^.;,:]*$")
+_NOT_PASSING = re.compile(
+    r"(?i)[^.;,:]{0,40}?\b(?:still|not|fail\w*|open|pending|remain\w*|broken|skipped"
+    r"|red|running|to\s+(?:run|do)|need\w*)\b|[^.;,:]{0,40}?n['’]t\b")
 # quoted text is not read; bounded so an unclosed quote cannot scan the whole message
 _QUOTED = re.compile(r'"[^"\n]{0,200}"|“[^”\n]{0,200}”|‘[^’\n]{0,80}’'
                      r"|(?<![\w])'[^'\n]{1,80}'(?!\w)")
 _ABBREV = re.compile(r"(?i)\b(?:e\.g|i\.e|etc|vs|cf|approx|incl)\.")
+# asides inside a subject: (...), — ... —, ", the login failure included,"
 _BALANCED = re.compile(r"\([^()]*\)")
+_DASH_ASIDE = re.compile(r"[—–][^—–]*[—–]")
+_COMMA_ASIDE = re.compile(r",[^,]*,")
 # between a whole-word and the claim: these start a new clause, so the word belongs to
 # another subject ("after checking each branch, the first instance is fixed")
 _CLAUSE_BREAK = re.compile(
-    r"(?i);|—|–|\s-\s|\(|\b(?:but|though|although|while|because|whereas)\b"
-    r"|,\s+(?:the|this|that|it|its|we|i|my|our|so)\b")
-# claim, then the word as its object: "fixed all three", "is fixed in both files"
-_OBJECT_GAP = re.compile(r"(?i)\s*(?:(?:in|across|throughout)\s+)?")
-# A sentence ends at . ! ? (closing emphasis, brackets or quotes may follow), at a blank
-# line, or at a newline whose next line starts a list item, heading or capitalised
-# sentence. A newline before a lower-case word is a hard wrap inside one sentence.
+    r"(?i)[;:,(—–]|\s-\s|\b(?:but|though|although|while|because|whereas)\b")
+# claim, then the word as its object: "fixed all three", "is fixed in both files",
+# "is fixed across the entire codebase"
+_OBJECT_GAP = re.compile(r"(?i)\s*(?:(?:in|across|throughout)\s+)?(?:the\s+)?")
+# an active-voice claim match runs on past its verb ("I fixed the login bug for both
+# browsers"): the word is the object only right after the verb
+_VERB_HEAD = re.compile(
+    r"(?i)(?:(?!(?:for|by|without|after|before|with|on|at|to|from|but|and|or|when|while"
+    r"|so|via|using|under|per)\b)[\w'’-]+\s+){1,4}(?:(?:in|across|throughout)\s+)?(?:the\s+)?")
+# A sentence ends at . ! ? (closing emphasis, brackets or quotes may follow; so may a
+# Markdown link target), at a blank line, or at a newline whose next line starts a list
+# item, heading, "key:" label or capitalised sentence. A newline before any other
+# lower-case word is a hard wrap inside one sentence.
 _SENTENCE_END = re.compile(
-    r"""[.!?][*_)\]"'”’`]*(?=\s|$)|\n[ \t]*\n|\n(?=[ \t]*(?:[-*+#>|]|\d+[.)]|[A-Z*_`\[(]))""")
+    r"""[.!?][*_)\]"'”’`]*(?=\s|$|\(https?:)|\n[ \t]*\n"""
+    r"""|\n(?=[ \t]*(?:[-*+#>|]|\d+[.)]|[A-Z*_`\[(]|[\w-]+:))""")
 _SUBJECT_REACH = 300   # characters between a whole-word and the claim it can govern
+_SUBJECT_WORDS = 6     # whole-words before a claim that are tried as its subject
 
 
 def _denied_assignment(word):
@@ -1400,7 +1433,7 @@ def _denied_assignment(word):
 
 
 def _verify_segments(command, prefixes):
-    """[(tool key, args, env names)] for every command in a creditable line that is itself
+    """[(tool key, args, leading NAME=value words)] for every command in a creditable line that is itself
     a real verification run: the main one (the grammar puts it first, after an optional
     `set -o pipefail` and `cd DIR &&`) and any `&& tail` that is on the allowlist with
     creditable flags. A filter after a pipe (tail, head, grep,
@@ -1425,46 +1458,78 @@ def _verify_segments(command, prefixes):
             words = [_norm_cmd_token(seg[0])] + seg[1:]
             hit = next((p for p in prefixes if p == words[:len(p)]), None)
             if hit is not None and _args_ok(hit, words[len(hit):]):
-                found.append((_tool_key(hit), words[len(hit):],
-                              tuple(e.split("=", 1)[0] for e in env)))
+                found.append((_tool_key(hit), words[len(hit):], tuple(env)))
         seg = []
     return found
 
 
 def _unittest_narrowed(args):
     """`python -m unittest pkg.mod.Class.test` names its tests; `discover -p PATTERN`
-    picks files. A bare run, or `discover` with only a start directory, is the suite."""
-    discover, pending = False, None
-    for a in args:
-        if pending is not None:
-            if pending == "p" and a != "test*.py":
+    (or a second positional) picks files. A bare run, or `discover` with only a start
+    directory, is the suite."""
+    discover, positional, i = False, 0, 0
+    while i < len(args):
+        a = args[i]
+        i += 1
+        value = None
+        if a.startswith("--"):
+            name, eq, attached = a.partition("=")
+            kind = next((k for k, full in (("p", "--pattern"), ("v", "--start-directory"),
+                                           ("v", "--top-level-directory"),
+                                           ("v", "--durations"))
+                         if len(name) >= 3 and full.startswith(name)), None)
+            if kind is None:
+                continue
+            value = attached if eq else None
+        elif a.startswith("-") and len(a) > 1:
+            run = a[1:].lstrip("vqfbcl")
+            kind = "p" if run[:1] == "p" else "v" if run[:1] in ("s", "t", "k") else None
+            if kind is None:
+                continue
+            value = run[1:].lstrip("=") or None
+        elif not discover:
+            if a != "discover":
+                return True  # a module, class, method or file name
+            discover = True
+            continue
+        else:
+            positional += 1  # discover [start [pattern [top]]]
+            if positional == 2 and a != "test*.py":
                 return True
-            pending = None
+            continue
+        if value is None and i < len(args):
+            value = args[i]
+            i += 1
+        if kind == "p" and value != "test*.py":
+            return True
+    return False
+
+
+def _cargo_narrowed(args):
+    """A positional word is cargo's test-name filter, before or after `--`."""
+    value_next = False
+    for a in args:
+        if value_next:
+            value_next = False
             continue
         if a.startswith("-"):
-            name, eq, value = a.partition("=")
-            if name in ("-p", "--pattern"):
-                if eq:
-                    if value != "test*.py":
-                        return True
-                else:
-                    pending = "p"
-            continue
-        if discover:
-            continue  # a start directory: which folder, not which tests
-        if a == "discover":
-            discover = True
+            value_next = a in _CARGO_VALUE
             continue
         return True
     return False
 
 
 def _segment_is_narrowed(key, args, env=()):
-    if any(n in _NARROW_ENV for n in env):
-        return True
+    if key in ("make", "ctest") or key not in _RUNNER_KEYS.values():
+        # GTEST_FILTER reaches a GoogleTest binary through make, ctest or a script
+        if any(n in _NARROW_ENV and v not in ("", "*") for n, _eq, v in
+               (e.partition("=") for e in env)):
+            return True
     go = key == "go"  # go's flag package spells long flags with one dash
     if go:
-        return any(a.split("=", 1)[0] in _GO_NARROW for a in args)
+        return any(a.split("=", 1)[0] in _GO_NARROW
+                   and a.partition("=")[2].lower() not in ("false", "0", "f")
+                   for a in args)
     if key in ("tox", "nox"):
         # words before "--" pick environments or sessions; pytest reads the rest
         if "--" not in args:
@@ -1472,8 +1537,11 @@ def _segment_is_narrowed(key, args, env=()):
         key, args = "pytest", args[args.index("--") + 1:]
     if key == "unittest" and _unittest_narrowed(args):
         return True
+    if key == "cargo" and _cargo_narrowed(args):
+        return True
+    js = key == "npm" or key in _JS_RUNNERS
     longs, letters, no_value = _NARROW_RULES.get(key, (frozenset(), "", ""))
-    value_next = False
+    value_next, by_file = False, False
     for i, a in enumerate(args):
         if value_next:
             value_next = False  # another flag's value, whatever it looks like
@@ -1483,10 +1551,16 @@ def _segment_is_narrowed(key, args, env=()):
             if name in longs or (key in _ARGPARSE_TOOLS and len(name) >= 4
                                  and any(f.startswith(name) for f in longs)):
                 return True
+            if js and name.lower().replace("-", "") in _NPM_LONG_FOLDED:
+                return True
             value_next = key == "pytest" and "=" not in a and name in _PYTEST_VALUE_LONG
             continue
         if key == "pytest" and (".py::" in a or a.startswith("@")):
             return True  # a node id (one test or class of one file), or an argument file
+        if ((key == "pytest" and a.endswith(".py"))
+                or (js and not a.startswith("-") and _JS_TEST_FILE.search(a))):
+            by_file = True  # named test files: tests/test_login.py, e2e/a.spec.ts:42
+            continue
         m = re.match(r"-([A-Za-z]+)(.*)", a)
         if not (m and letters):
             continue
@@ -1495,40 +1569,61 @@ def _segment_is_narrowed(key, args, env=()):
         run = m.group(1).lstrip(no_value)
         if not (run[:1] and run[0] in letters):
             continue
-        if key == "npm":
+        if js:
+            # only where the runner is hidden (npm test) or is the one that disagrees
             value = (run[1:] + m.group(2)) or (args[i + 1] if i + 1 < len(args) else "")
-            if run[0] == "t" and _DURATION.match(value.lstrip("=")):
+            if (run[0] == "t" and key in ("npm", "mocha", "ava")
+                    and _DURATION.match(value.lstrip("="))):
                 continue  # mocha/ava/tap `-t 5000` is a timeout, not jest's name pattern
-            if run[0] == "f" and (not value or value.startswith("-")):
+            if (run[0] == "f" and key in ("npm", "ava")
+                    and (not value or value.startswith("-"))):
                 continue  # ava `-f` is --fail-fast; mocha `-f TEXT` is --fgrep
         return True
-    return False
+    return _BY_FILE if by_file else False
 
 
-_RUN_NONE, _RUN_NARROW, _RUN_FULL = 0, 1, 2
+# _RUN_FILES: the widest standing test run named its test files. That is how most real
+# runs look, and it says nothing against "both bugs are fixed"; it does not support
+# "all tests pass" or "the full suite is green".
+_RUN_NONE, _RUN_NARROW, _RUN_FULL, _RUN_FILES = 0, 1, 2, 3
 # what one creditable line showed; OR-ed over the lines that still stand
-_SAW_NARROW, _SAW_LINT, _SAW_FULL = 1, 2, 4
+_SAW_NARROW, _SAW_LINT, _SAW_FULL, _SAW_FILES = 1, 2, 4, 8
+_BY_FILE = 2  # _segment_is_narrowed: truthy, but narrowed only by naming test files
 
 
 def _line_scope(command, prefixes):
     """_SAW_FULL when a test run on the line was not narrowed (`pytest -k a && pytest -q`:
     the full run also had to pass), _SAW_NARROW when every test run on it selected a
-    subset, _SAW_LINT when the line ran no tests at all (ruff, mypy, tsc ...)."""
+    subset, _SAW_FILES when the widest of them only named its test files, _SAW_LINT
+    when the line ran no tests at all (ruff, mypy, tsc ...)."""
     tests = [s for s in _verify_segments(command, prefixes) if s[0] not in _LINT_TOOLS]
     if not tests:
         return _SAW_LINT
-    return _SAW_NARROW if all(_segment_is_narrowed(*s) for s in tests) else _SAW_FULL
+    found = [_segment_is_narrowed(*s) for s in tests]
+    if not all(found):
+        return _SAW_FULL
+    return _SAW_FILES if _BY_FILE in found else _SAW_NARROW
 
 
 def _run_is_narrowed(command, prefixes):
-    return _line_scope(command, prefixes) == _SAW_NARROW
+    return _line_scope(command, prefixes) in (_SAW_NARROW, _SAW_FILES)
 
 
 def _blank(m):
     return " " * (m.end() - m.start())
 
 
-def _universal_claim(message):
+def _governs(between):
+    """The text between a whole-word and the claim holds no new clause, once asides
+    are taken out: "All three bugs (auth (v2)) — the old ones — are fixed"."""
+    prev = None
+    while prev != between:
+        prev, between = between, _BALANCED.sub(" ", between)
+    between = _COMMA_ASIDE.sub(" ", _DASH_ASIDE.sub(" ", between))
+    return not _CLAUSE_BREAK.search(between)
+
+
+def _universal_claim(message, tests_only=False):
     """True when a non-exempt claim speaks for the whole: a whole-word (all / every /
     each / both / entire / whole / full suite) is the claim's subject ("All three
     instances are fixed"), its object ("fixed all three"), or counts the tests anywhere
@@ -1536,20 +1631,21 @@ def _universal_claim(message):
     in the sentence ("fixed for both browsers", "fixed without changing every caller")
     is about something else. Code spans and quoted text are not read.
 
-    One pass over the message, then a binary search per claim: linear in message size."""
+    tests_only: read only the last kind, for a run that named its test files.
+
+    One pass over the message, then a binary search per claim."""
     chars = list(message)
     for s0, e0 in _code_spans(message):
         chars[s0:e0] = " " * (e0 - s0)
     masked = _ABBREV.sub(lambda m: m.group(0).replace(".", " "), "".join(chars))
     ends = [m.end() for m in _SENTENCE_END.finditer(masked)]
     clean = _SLASH_JOIN.sub(lambda m: m.group(0)[:-1] + " ", _QUOTED.sub(_blank, masked))
-    clean = _NOT_WHOLE.sub(_blank, clean)
+    clean = _NOT_WHOLE.sub(_blank, clean).replace("*", " ")  # ** emphasis ** is not text
     words = [(m.start(), m.end()) for m in _UNIVERSAL.finditer(clean)]
     if not words:
         return False
     w_start = [s for s, _e in words]
-    w_end = [e for _s, e in words]
-    counts_tests = {}  # sentence span -> a whole-word in it counts the tests
+    counts_tests = {}  # sentence span -> a whole-word in it counts tests that ran and passed
     for _phrase, start, end in _iter_claim_matches(message):
         first = start
         while first < end and message[first].isspace():
@@ -1563,22 +1659,36 @@ def _universal_claim(message):
             continue
         if (a, b) not in counts_tests:
             counts_tests[(a, b)] = any(
-                (_FULL_SUITE.match(clean[s:e]) or _TESTISH.match(clean, e))
-                and not _NEGATED.search(clean[max(a, s - 60):s])
+                (_FULL_SUITE.match(clean[s:e]) or _TESTISH.match(clean, e, b))
+                and not _NOT_RUN.search(clean[max(a, s - 60):s])
+                and not _NOT_PASSING.match(clean, (_TESTISH.match(clean, e, b) or
+                                                   _blank_end(e)).end(), b)
                 for s, e in words[lo:hi])
         if counts_tests[(a, b)]:
             return True
+        if tests_only:
+            continue
         k = bisect_left(w_start, first)
-        if k < hi and w_start[k] < end:
-            return True  # inside the claim words themselves
-        if k > lo and first - w_end[k - 1] <= _SUBJECT_REACH:
-            between = _BALANCED.sub(" ", clean[w_end[k - 1]:first])
-            if not _CLAUSE_BREAK.search(between):
+        if k < hi and w_start[k] < end and _VERB_HEAD.fullmatch(clean, first, w_start[k]):
+            return True  # the object, inside the claim words: "Fixed all three"
+        for s, e in reversed(words[max(lo, k - _SUBJECT_WORDS):k]):
+            if first - e > _SUBJECT_REACH:
+                break
+            if _governs(clean[e:first]):
                 return True  # the claim's subject
         k = bisect_left(w_start, end)
         if k < hi and _OBJECT_GAP.fullmatch(clean, end, w_start[k]):
             return True  # the claim's object
     return False
+
+
+class _blank_end:
+    """A stand-in match whose end() is a fixed offset."""
+    def __init__(self, at):
+        self._at = at
+
+    def end(self):
+        return self._at
 
 
 def _is_id(x):
@@ -1847,7 +1957,7 @@ def recorded_run_scope(transcript_path, session_id, window_min=CLAIM_CHECK_FRESH
         try:
             entry = json.loads(line)
             edits = _file_edit_ids(entry, session_id, prefixes)
-            before = set(uses)
+            before = set(uses) if edits else None
             seen |= _scan_entry(entry, session_id, prefixes, uses, cutoff, now_ts)
             if edits:
                 seen = 0  # the runs predate this edit: they no longer prove anything
@@ -1862,6 +1972,8 @@ def recorded_run_scope(transcript_path, session_id, window_min=CLAIM_CHECK_FRESH
             continue
     if seen & _SAW_FULL:
         return _RUN_FULL
+    if seen & _SAW_FILES:
+        return _RUN_FILES
     if seen & _SAW_NARROW:
         return _RUN_NARROW  # a linter beside it says nothing about which tests ran
     return _RUN_FULL if seen else _RUN_NONE
@@ -1944,7 +2056,8 @@ def main():
             _unavailable(mode, f"the transcript could not be read: {e}")
         run_ok = scope != _RUN_NONE
         # Scope: a run that selected a subset of the tests cannot clear a claim about all.
-        narrow_only = scope == _RUN_NARROW and _universal_claim(message)
+        narrow_only = ((scope == _RUN_NARROW and _universal_claim(message))
+                       or (scope == _RUN_FILES and _universal_claim(message, True)))
     if log_ok and run_ok and not narrow_only:
         emit_ok()
 
