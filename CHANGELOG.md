@@ -52,6 +52,14 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
   the entire file and the bug is fixed" is refused after a selector run; a passing
   `ruff check --fix` after a narrowed test run is credited (the fix is an edit, so the
   test run is stale and the linter stands alone).
+- **Scope check: recommended for `warn` mode only.** A third round of the same reviews
+  still found sentences it reads wrong, so the docs now say so. Last small fixes: "all
+  tests pass (0 failed)" is a claim about the tests again; `file.spec.ts:42` is a
+  selector, not a named file; `go test -run=false` is a selector (only `-short=false`
+  is a full run); a sentence ending in "etc.", and "I can run
+  the full suite if you'd like" are no longer refused. Not addressed from that round:
+  bare jest path filters (`npx jest auth`), `__tests__/name.js` files, longer test
+  descriptions ("all 12 previously failing tests"), comma lists in a subject.
 
 ## v0.1.2 — Pipe guard, tool-evidence stale-run checks (2026-11-09)
 

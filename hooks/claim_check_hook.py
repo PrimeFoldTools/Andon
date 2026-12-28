@@ -1391,14 +1391,17 @@ _FULL_SUITE = re.compile(r"(?i)full\b.*\bsuite$")
 # "all integration tests are still failing"
 _NOT_RUN = re.compile(
     r"(?i)(?:\bnot\b|n['’]t\b|\bnever\b|\bwithout\b|\byet\s+to\b|\bneeds?\s+to\b"
-    r"|\bwill\b|\bgoing\s+to\b|\bskipp\w+|\bbefore\b|\bnext\b|\bstill\s+to\b)[^.;,:]*$")
+    r"|\bwill\b|\bgoing\s+to\b|\bskipp\w+|\bbefore\b|\bnext\b|\bstill\s+to\b"
+    r"|\bcan\b|\bcould\b|\bplan\w*\s+to\b|\bhappy\s+to\b)[^.;,:]*$")
+# read right after the test noun only: "all tests pass (0 failed)" is a passing claim
 _NOT_PASSING = re.compile(
-    r"(?i)[^.;,:]{0,40}?\b(?:still|not|fail\w*|open|pending|remain\w*|broken|skipped"
-    r"|red|running|to\s+(?:run|do)|need\w*)\b|[^.;,:]{0,40}?n['’]t\b")
+    r"(?i)\s*(?:that\s+)?(?:(?:are|is|were|was|do|did|have|has)\s*)?"
+    r"(?:still\b|not\b|n['’]t\b|failing\b|open\b|pending\b|remain\w*|broken\b|skipped\b"
+    r"|to\s+(?:run|do)\b)")
 # quoted text is not read; bounded so an unclosed quote cannot scan the whole message
 _QUOTED = re.compile(r'"[^"\n]{0,200}"|“[^”\n]{0,200}”|‘[^’\n]{0,80}’'
                      r"|(?<![\w])'[^'\n]{1,80}'(?!\w)")
-_ABBREV = re.compile(r"(?i)\b(?:e\.g|i\.e|etc|vs|cf|approx|incl)\.")
+_ABBREV = re.compile(r"(?i)\b(?:e\.g|i\.e|vs|cf|approx|incl)\.")
 # asides inside a subject: (...), — ... —, ", the login failure included,"
 _BALANCED = re.compile(r"\([^()]*\)")
 _DASH_ASIDE = re.compile(r"[—–][^—–]*[—–]")
@@ -1528,7 +1531,8 @@ def _segment_is_narrowed(key, args, env=()):
     go = key == "go"  # go's flag package spells long flags with one dash
     if go:
         return any(a.split("=", 1)[0] in _GO_NARROW
-                   and a.partition("=")[2].lower() not in ("false", "0", "f")
+                   and not (a.partition("=")[0].endswith("short")
+                            and a.partition("=")[2].lower() in ("false", "0", "f"))
                    for a in args)
     if key in ("tox", "nox"):
         # words before "--" pick environments or sessions; pytest reads the rest
@@ -1559,7 +1563,9 @@ def _segment_is_narrowed(key, args, env=()):
             return True  # a node id (one test or class of one file), or an argument file
         if ((key == "pytest" and a.endswith(".py"))
                 or (js and not a.startswith("-") and _JS_TEST_FILE.search(a))):
-            by_file = True  # named test files: tests/test_login.py, e2e/a.spec.ts:42
+            if a.rpartition(":")[2].isdigit():
+                return True  # e2e/a.spec.ts:42 picks one test inside the file
+            by_file = True  # named test files: tests/test_login.py, a.test.js
             continue
         m = re.match(r"-([A-Za-z]+)(.*)", a)
         if not (m and letters):

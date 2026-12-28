@@ -476,7 +476,6 @@ SUITE_CLAIM = "The migration is complete and every test passes."
     "pytest tests/test_login.py",
     "pytest tests/test_a.py tests/test_b.py -q",
     "npm test -- tests/login.test.js",
-    "npm test -- e2e/login.spec.ts:42",
 ))
 def test_r2_named_test_files_fail_only_claims_about_the_tests(tmp_path, cmd):
     # most real runs name their files: "both bugs are fixed" stands on such a run ...
@@ -497,3 +496,40 @@ def test_r2_named_files_beside_a_selector_run(tmp_path):
     assert hook.has_recorded_run(t, SID) is True
     assert hook.recorded_run_scope(_t(tmp_path, WHOLE, NARROW, "pytest tests/test_login.py",
                                       FULL_RUN), SID) == hook._RUN_FULL
+
+
+# ---------- round three (2026-12-28): the clearest findings only ----------
+@pytest.mark.parametrize("cmd", (
+    "npm test -- e2e/login.spec.ts:42",
+    "go test -run=false ./...",
+))
+def test_r3_selectors(tmp_path, cmd):
+    assert _scope_blocked(_run(tmp_path, _t(tmp_path, WHOLE, cmd))), cmd
+    assert _passed(_run(tmp_path, _t(tmp_path, PART, cmd))), cmd
+
+
+@pytest.mark.parametrize("claim", (
+    "The migration is complete and all tests pass (0 failed).",
+    "The bug is fixed and all tests pass with no failures.",
+    "The bug is fixed and all tests pass but the docs build is still red.",
+))
+@pytest.mark.parametrize("cmd", (NARROW, "pytest tests/test_login.py"))
+def test_r3_passing_suite_claims_are_whole_claims(tmp_path, claim, cmd):
+    assert _scope_blocked(_run(tmp_path, _t(tmp_path, claim, cmd))), claim
+    assert _passed(_run(tmp_path, _t(tmp_path, claim, FULL_RUN))), claim
+
+
+@pytest.mark.parametrize("claim", (
+    "The first instance is all done and verified.",
+    "I checked all logs etc. The first instance is fixed.",
+    "The login bug is fixed; I plan to run the full suite tomorrow.",
+    "The first instance is fixed. I can run the full suite if you'd like.",
+))
+def test_r3_honest_part_claims(tmp_path, claim):
+    assert _passed(_run(tmp_path, _t(tmp_path, claim, NARROW))), claim
+
+
+@pytest.mark.parametrize("cmd", ("pytest --lf", "pytest --last-failed -q"))
+def test_r3_last_failed_earns_no_credit_at_all(tmp_path, cmd):
+    # stronger than "narrowed": the flag is refused, so even a part-claim is not cleared
+    assert _blocked(_run(tmp_path, _t(tmp_path, PART, cmd))), cmd
