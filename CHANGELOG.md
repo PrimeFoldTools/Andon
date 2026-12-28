@@ -19,6 +19,47 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
   check reads the flag, not the expression, so "Both instances are fixed" after
   `pytest -k "first or second"` is refused. Tests:
   `hooks/tests/test_scope_gate_20261227.py`.
+- **Scope check, second pass after two outside reviews.** The first version let common
+  narrowed runs through and blocked honest part-claims. Fixed: a passing linter no
+  longer widens a narrowed test run; a whole-word must be the claim's subject or
+  object, or count the tests, so "fixed for both browsers" and "fixed (I have not run
+  the full suite yet)" pass; more selectors are read (named `unittest` tests, `cargo
+  test --lib`, `go test -short`, `pytest @file`, `GTEST_FILTER=`, more `npm test --`
+  flags), also behind an allowlisted wrapper (`uv run pytest`); a hard-wrapped
+  sentence and a period inside a code span no longer hide the whole-word; a lower-case
+  `npm_config_*=` on an `&&` tail earns no credit; `go test -test.list` earns no
+  credit. The claim check is now linear in message size (a 640 KB one-sentence message
+  took minutes, now under a second). Declined and pinned as known limits: `npm test --
+  -t 5000` (timeout or jest name pattern, the runner is hidden), `tox -e` / `nox -s`
+  (an environment, not a subset), a quoted subject. Tests:
+  `hooks/tests/test_scope_review_20261227.py`.
+- **Scope check, third pass after a second round of the same two reviews.** Regressions
+  from the second pass fixed: `pytest --cov -k auth` (an optional value no longer
+  swallows the selector), "All remaining bugs are fixed", "fixed across the entire
+  codebase", a subject with an aside ("All three bugs — auth included — are fixed"),
+  `unittest --durations 5`, `go test -short=false`. Newly read as narrowed: `cargo test
+  NAME`, `unittest discover -pPATTERN`, jest's dashed spellings (`--only-changed`),
+  `ctest --tests-information`, and `-t`/`-f` when jest is named (`npx jest -t 1`). A
+  wrapper resolves to the last runner it names (`pnpm exec pytest`, `yarn eslint`).
+  `GTEST_FILTER=` counts only for make, ctest and unknown runners, and `*` selects
+  everything. No longer refused: "I fixed the login bug for both browsers", "fixed; I
+  still need to run the full suite", "fixed; all integration tests are still failing",
+  "After reviewing all three files, only the handler is fixed". **A run that names its
+  test files** (`pytest tests/test_login.py`, `npm test -- a.test.js`) is a new middle
+  case: it clears "both bugs are fixed" and fails only a claim about the tests ("every
+  test passes", "the full suite is green"). In 30 days of the maintainer's own
+  transcripts, 71 of 84 narrowed runs were of this kind. Declined and pinned: "I read
+  the entire file and the bug is fixed" is refused after a selector run; a passing
+  `ruff check --fix` after a narrowed test run is credited (the fix is an edit, so the
+  test run is stale and the linter stands alone).
+- **Scope check: recommended for `warn` mode only.** A third round of the same reviews
+  still found sentences it reads wrong, so the docs now say so. Last small fixes: "all
+  tests pass (0 failed)" is a claim about the tests again; `file.spec.ts:42` is a
+  selector, not a named file; `go test -run=false` is a selector (only `-short=false`
+  is a full run); a sentence ending in "etc.", and "I can run
+  the full suite if you'd like" are no longer refused. Not addressed from that round:
+  bare jest path filters (`npx jest auth`), `__tests__/name.js` files, longer test
+  descriptions ("all 12 previously failing tests"), comma lists in a subject.
 
 ## v0.1.2 — Pipe guard, tool-evidence stale-run checks (2026-11-09)
 

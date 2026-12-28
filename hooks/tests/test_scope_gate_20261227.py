@@ -47,6 +47,7 @@ NARROWED = (
     "ctest --rerun-failed",
     "npm run test -- --grep first",
     "cargo test -- --skip slow",
+    "cargo test first_instance",   # a positional word is cargo's name filter
     "ctest -R first",
 )
 NOT_NARROWED = (
@@ -58,7 +59,7 @@ NOT_NARROWED = (
     "pytest -pkm -q",                      # -p takes "km" as a plugin name
     "pytest -rA -q",
     "pytest -n 4 -q",
-    "set -o pipefail; pytest -q | grep -k",  # the -k belongs to the filter
+    "set -o pipefail; pytest -q | grep -e -k",  # the -k belongs to the filter
     "pytest -q && echo -k",                  # ... or to the tail command
     "pytest -q && pytest -k first_instance",  # the full run came first and passed
     "pytest -k first_instance && pytest -q",  # ... or second: it still had to pass
@@ -171,6 +172,9 @@ def test_log_mode_is_unchanged(tmp_path):
     t = _t(tmp_path, WHOLE, NARROWED[0])
     out_no_log = _run(tmp_path, t, evidence="log")
     assert _blocked(out_no_log) and "narrowed" not in out_no_log["reason"]
+    # ... and with a matching log line the same narrowed transcript passes
+    _log(tmp_path, claim="all three instances fixed", verification="ran pytest -k first")
+    assert _passed(_run(tmp_path, t, evidence="log"))
 
 
 def test_both_mode_applies_the_scope_check(tmp_path):
@@ -186,11 +190,12 @@ def test_both_mode_applies_the_scope_check(tmp_path):
     # the command line does not say which folder the claim is about
     ("unrelated_folder", WHOLE, "pytest docs_site/tests -q"),
     ("one_go_package", WHOLE, "go test ./pkg/first"),
-    ("cargo_name_filter", WHOLE, "cargo test first_instance"),
     # a whole claim with no whole-word in its sentence
     ("no_quantifier", "The three instances are fixed.", NARROWED[0]),
 ))
 def test_known_limit_still_credited(tmp_path, label, claim, cmd):
+    # control: the sentence is a claim at all (blocked with no run)
+    assert _blocked(_run(tmp_path, _write(tmp_path, [_prompt(), _final(claim)]))), label
     assert _passed(_run(tmp_path, _t(tmp_path, claim, cmd))), label
 
 
@@ -202,5 +207,8 @@ def test_known_limit_still_credited(tmp_path, label, claim, cmd):
     ("normal_run_has_a_marker", "All three instances are fixed.", 'pytest -m "not slow" -q'),
 ))
 def test_known_false_block(tmp_path, label, claim, cmd):
-    assert _blocked(_run(tmp_path, _t(tmp_path, claim, cmd))), label
-    assert not _blocked(_run(tmp_path, _t(tmp_path, claim, cmd), mode="warn")), label  # warn mode only warns
+    out = _run(tmp_path, _t(tmp_path, claim, cmd))
+    assert _blocked(out) and "narrowed to a subset" in out["reason"], label
+    assert _passed(_run(tmp_path, _t(tmp_path, PART, cmd))), label  # the line is creditable
+    warned = _run(tmp_path, _t(tmp_path, claim, cmd), mode="warn")
+    assert not _blocked(warned) and "narrowed" in warned.get("systemMessage", ""), label

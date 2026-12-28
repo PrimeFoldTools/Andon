@@ -86,7 +86,7 @@ MUTATIONS = (
     ("attached short values unchecked", 'm = re.match(r"-([A-Za-z]+)", word)',
      'm = re.fullmatch(r"-([A-Za-z]+)", word)'),
     ("assignment denylist off",
-     "if name in _DENY_ASSIGN or name.startswith(_DENY_ASSIGN_PREFIX):", "if False:"),
+     "        if _denied_assignment(words[0]):\n            return False", "        if False:\n            return False"),
     ("pipe allowed without pipefail", "        if not pipefail:\n            return False\n",
      "        if False:\n            return False\n"),
     ("any program allowed after a pipe", "if seg is None or not seg[0] or seg[0][0] not in _FILTERS:",
