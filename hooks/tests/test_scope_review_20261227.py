@@ -214,7 +214,7 @@ def test_honest_part_claims_the_first_version_blocked(tmp_path, claim):
     ("50k_open_curly_quotes", "\u201c" * 50000 + " " + PART),
     ("50k_open_quotes", '"' * 50001 + " " + PART),
     ("many_whole_words", "all both every each " * 5000 + "x is fixed and " * 5000 + "done."),
-))
+), ids=lambda v: v if isinstance(v, str) and len(v) < 40 else "x")
 def test_large_messages_stay_inside_the_budget(tmp_path, label, message):
     t = _t(tmp_path, message, NARROW)
     t0 = time.time()
@@ -437,7 +437,7 @@ def test_r2_go_test_list_alone_earns_nothing(tmp_path):
      "the first instance is fixed for both browsers and " * 5000 + "all tests pass.", True),
     ("unclosed_quotes", ('"x ' * 30000) + PART, False),
     ("deep_parens_subject", "All " + "(" * 100 + ")" * 100 + " instances are fixed. " + PART * 3000, True),
-))
+), ids=lambda v: v if isinstance(v, str) and len(v) < 40 else "x")
 def test_r2_large_messages_budget_and_decision(tmp_path, label, message, want_block):
     t = _t(tmp_path, message, NARROW)
     t0 = time.time()
