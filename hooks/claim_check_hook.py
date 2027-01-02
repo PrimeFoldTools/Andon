@@ -36,6 +36,12 @@ USAGE
      STALE_THRESHOLD_S), log mode passes; tool/both mode re-reads for up to STALE_RETRY_S,
      then fails CLOSED. See HOOK_INSTALL.md, "Which message is checked".
      CLAIM_CHECK_VERIFY_COMMANDS="pytest,make test" overrides the allowlist.
+  7. Promise check (opt-in, warn only; independent of the two settings above):
+       CLAIM_CHECK_PROMISE=warn     # "this won't happen again" when, since the last typed
+                                    # prompt, the session edited only notes (.md/.rst)
+       CLAIM_CHECK_PROMISE=strict   # ... or changed no file at all
+     It never blocks and needs the transcript. It reads tool calls, not whether a change
+     works. See HOOK_INSTALL.md section 7 and DEFECT_LEDGER.md D-020.
 
 NOTE — this is a STOP hook; Stop hooks block with {"decision": "block"}.
 A PreToolUse hook uses a DIFFERENT schema ({"hookSpecificOutput": {"permissionDecision": "deny"}}).
@@ -1986,6 +1992,235 @@ def recorded_run_scope(transcript_path, session_id, window_min=CLAIM_CHECK_FRESH
 
 
 # ---------- MAIN ----------
+# ---------- PROMISE CHECK (opt-in, warn only; issue #43) ----------
+# "I found the cause and fixed it, this won't happen again" when the only thing that
+# changed was a note, or nothing. The promise is the false "done". A note asks the next
+# session to remember; it does not stop the mistake.
+#
+# CLAIM_CHECK_PROMISE=warn turns it on (=strict also speaks when no file changed). It only
+# ever warns: a promise is not a done-claim, and this check reads tool calls, not whether
+# a change works. Kept short on purpose: each extra phrase is one more way for plain
+# English to set it off.
+_APOS = "['’]"
+_WILL_NOT = (rf"(?:won{_APOS}?t|will\s+not|will\s+never|can{_APOS}?t|cannot|can\s+not|"
+             rf"can\s+no\s+longer|shouldn{_APOS}?t|should\s+not|should\s+never)")
+_DOES_NOT = rf"(?:never|doesn{_APOS}?t|don{_APOS}?t|does\s+not|do\s+not)"
+PROMISE_PATTERNS = (
+    # "won't happen again", "will not recur", "shouldn't happen again", "won't ever happen
+    # again". "again" is required after happen/occur/repeat: "this can't happen in
+    # practice" is not a promise.
+    re.compile(rf"\b{_WILL_NOT}\s+(?:ever\s+)?(?:(?:happen|occur|repeat)\s+again|recur|reoccur)\b",
+               re.IGNORECASE),
+    # "so this never happens again", "so it doesn't recur", "so they don't recur": the
+    # wordings real sessions used that the first list missed. The leading "so" is required:
+    # without it these are statements of fact ("the crash does not recur on 3.12").
+    re.compile(rf"\bso\s+(?:that\s+)?(?:[\w{_APOS[1:-1]}]+\s+){{1,4}}?{_DOES_NOT}\s+"
+               rf"(?:(?:happens?|occurs?)\s+again|recurs?|reoccurs?)\b", re.IGNORECASE),
+    # "I won't make this mistake again", "I will not repeat that mistake"
+    re.compile(rf"\b(?:won{_APOS}?t|will\s+not|will\s+never)\s+(?:make|repeat)\s+"
+               rf"(?:this|that|the\s+same)\s+(?:mistake|error)(?:\s+again)?\b", re.IGNORECASE),
+)
+# The honest version must stay quiet: "I can't guarantee this won't happen again", "a note
+# doesn't guarantee ...", "... though I can't promise it". Read in the promise's own
+# sentence, before the promise and after it, never across it ("This won't happen again,
+# promise." is a promise). A hedge about something else in the same sentence also silences
+# the promise: this check would sooner miss one than nag an honest answer.
+_PROMISE_HEDGE = re.compile(
+    rf"\b(?:can{_APOS}?t|cannot|can\s+not|won{_APOS}?t|will\s+not|doesn{_APOS}?t|don{_APOS}?t|"
+    rf"does\s+not|do\s+not|no|not|never)\s+(?:\S+\s+){{0,2}}?"
+    rf"(?:be\s+)?(?:guarantee[ds]?|promise[ds]?|sure|certain)\b", re.IGNORECASE)
+# A sentence ends at . ! ? followed by whitespace, or at a line break. A dot inside a word
+# ("CLAUDE.md", "3.12") does not end it.
+_PROMISE_SENT_END = re.compile(r"[.!?][\"')\]]*\s|\n")
+# A helper agent's edits are written to its own transcript file, not this one, so a call to
+# one of these tools may have changed code this check cannot see.
+_HELPER_TOOLS = ("Agent", "Task")
+_PROMISE_SENT_SPAN = 600
+_CHANGE_CODE, _CHANGE_NOTES, _CHANGE_NONE = "code", "notes", "none"
+
+
+def _promise_mode():
+    """"off", "warn" or "strict". Blank, off, 0, false and no are off. "warn" speaks only
+    when notes changed and nothing else did. "strict" also speaks when no file changed at
+    all: that catches a note saved through a tool that is not a file edit, and it also
+    fires on plans and proposals (in a replay of real sessions, every no-change hit was
+    one). Any other value is "warn": a typo still turns the check on, and there is no
+    block mode to fall into."""
+    v = os.environ.get("CLAIM_CHECK_PROMISE", "").strip().lower()
+    if v in ("", "off", "0", "false", "no"):
+        return "off"
+    return "strict" if v == "strict" else "warn"
+
+
+def find_promises(text):
+    """Prevention promises asserted in the message, at most 3. Skipped: a promise inside
+    code, a blockquote or double quotes, one whose sentence ends in "?", and one with a
+    hedge elsewhere in its own sentence."""
+    text = _visible_text(text)
+    spans = _code_spans(text)
+    code = ([a for a, _b in spans], [b for _a, b in spans])
+    is_quoted = _blockquote_checker(text)
+    quoted = [(q.start(), q.end()) for q in _QUOTED.finditer(text)]   # sorted, disjoint
+    q_starts = [a for a, _b in quoted]
+    out, seen = [], set()
+    for pat in PROMISE_PATTERNS:
+        for m in pat.finditer(text):
+            s, e = m.start(), m.end()
+            if _ends_in_question(text, e) or _in_code(code, text, s, e) or is_quoted(s):
+                continue
+            qi = bisect_left(q_starts, s) - 1     # the one quoted span that starts before s
+            if qi >= 0 and e < quoted[qi][1]:
+                continue
+            # The promise's own sentence, read at most _PROMISE_SENT_SPAN characters each
+            # way, so a long message with many promises stays linear.
+            sent = lo = max(0, s - _PROMISE_SENT_SPAN)
+            for b in _PROMISE_SENT_END.finditer(text, lo, s):
+                sent = b.end()
+            hi = min(len(text), e + _PROMISE_SENT_SPAN)
+            nxt = _PROMISE_SENT_END.search(text, e, hi)
+            sent_end = nxt.start() if nxt else hi
+            if _PROMISE_HEDGE.search(text, sent, s) or _PROMISE_HEDGE.search(text, e, sent_end):
+                continue
+            key = m.group(0).lower()
+            if key not in seen:
+                seen.add(key)
+                out.append(m.group(0))
+    return out[:3]
+
+
+def _is_user_prompt(entry, session_id):
+    """A message the person typed in this session. Not one: a tool result (those are
+    "user" records too), a subagent's prompt, a harness-injected record (isMeta), a
+    compaction summary, and a background-task notice or subagent hand-back. Newer Claude
+    Code stamps each such record with an "origin": only origin.kind == "human" is typed.
+    Older records have no origin, so the notice is also recognized by its opening tag."""
+    if not isinstance(entry, dict) or entry.get("type") != "user":
+        return False
+    if entry.get("isSidechain") or entry.get("isMeta") or entry.get("isCompactSummary"):
+        return False
+    if entry.get("sessionId") != session_id:
+        return False
+    origin = entry.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") != "human":
+        return False
+    msg = entry.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str):
+        text, other = content, False
+    elif isinstance(content, list):
+        blocks = [b for b in content if isinstance(b, dict)]
+        if any(b.get("type") == "tool_result" for b in blocks):
+            return False
+        text = "\n".join(b.get("text", "") for b in blocks
+                         if b.get("type") == "text" and isinstance(b.get("text"), str))
+        other = any(b.get("type") != "text" for b in blocks)   # an image-only prompt
+    else:
+        return False
+    text = text.strip()
+    if text.startswith("<task-notification>"):
+        return False
+    return bool(text) or other
+
+
+def _note_edit(entry, session_id):
+    """True when this assistant entry, from this session, edits a note (a doc path)."""
+    if not isinstance(entry, dict) or entry.get("type") != "assistant":
+        return False
+    if entry.get("sessionId") != session_id:
+        return False
+    msg = entry.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if not isinstance(content, list):
+        return False
+    for b in content:
+        if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in EDIT_TOOLS:
+            inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+            path = inp.get("notebook_path") if b["name"] == "NotebookEdit" else inp.get("file_path")
+            if _is_doc_path(path):
+                return True
+    return False
+
+
+def _helper_call(entry, session_id):
+    """True when this assistant entry, from this session, starts a helper agent."""
+    if not isinstance(entry, dict) or entry.get("type") != "assistant":
+        return False
+    if entry.get("sessionId") != session_id:
+        return False
+    msg = entry.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") in _HELPER_TOOLS
+        for b in content)
+
+
+def changes_since_last_prompt(transcript_path, session_id):
+    """What this session changed since the person's last prompt: _CHANGE_CODE (an edit
+    tool on a non-note path, a Bash command that may write, or a helper agent call, whose
+    edits this transcript does not hold), _CHANGE_NOTES (note edits only), _CHANGE_NONE.
+    It reads tool CALLS, not their results: a refused or failed call counts like a made
+    one. _file_edit_ids fails closed, so an unclear Bash command counts as a change. None
+    when the transcript cannot be read: the check then says nothing."""
+    if not session_id or not isinstance(session_id, str):
+        return None
+    try:
+        lines = _jsonl_lines(Path(transcript_path).expanduser().read_text(errors="ignore"))
+    except (OSError, TypeError, ValueError):
+        return None
+    entries = []
+    for line in lines:
+        try:
+            entries.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    start = 0
+    for i, entry in enumerate(entries):
+        if _is_user_prompt(entry, session_id):
+            start = i + 1
+    prefixes = _verify_prefixes()
+    notes = False
+    for entry in entries[start:]:
+        if _file_edit_ids(entry, session_id, prefixes) or _helper_call(entry, session_id):
+            return _CHANGE_CODE
+        notes = notes or _note_edit(entry, session_id)
+    return _CHANGE_NOTES if notes else _CHANGE_NONE
+
+
+def _promise_note(message, transcript_path, session_id, strict=False):
+    """The warning text, or "" when there is nothing to say. Never raises: this check is
+    advisory, so an error in it must not turn into a block in tool/both mode."""
+    try:
+        promises = find_promises(message)
+        if not promises:
+            return ""
+        change = changes_since_last_prompt(transcript_path, session_id)
+        if change != _CHANGE_NOTES and not (strict and change == _CHANGE_NONE):
+            return ""
+        what = ("only notes changed (.md, .rst and the like)" if change == _CHANGE_NOTES
+                else "no file changed")
+        bullets = "\n".join(f'  - "{p}"' for p in promises)
+        return (
+            f"⚠️  Promise check (CLAIM_CHECK_PROMISE) — the message promises this will "
+            f"not happen again, but since the last user prompt {what}.\n"
+            f"Matched phrases:\n{bullets}\n\n"
+            f"A note asks the next session to remember. It does not stop the mistake.\n"
+            f"Before stopping this turn, either build something that stops it (a hook, a "
+            f"test, a script) and repeat the original mistake on purpose to confirm it is "
+            f"stopped, or say plainly that this is only said: a note was written and "
+            f"nothing enforces it yet.\n"
+            f"This check reads tool calls only. It cannot tell whether a change works.\n"
+            f"Off: unset CLAIM_CHECK_PROMISE"
+        )
+    except Exception:
+        return ""
+
+
+def _ok_or_note(note):
+    if note:
+        emit_warn(note)
+    emit_ok()
+
+
 def _unavailable(mode, what, soft=False):
     """Evidence cannot be examined (bad stdin, no transcript, unreadable transcript).
     Default (log) evidence keeps the old behavior and lets the turn through. In tool/both
@@ -2042,14 +2277,26 @@ def main():
     if not message:
         emit_ok()
 
-    claims = find_claims(message)
-    if not claims:
-        emit_ok()
-
     # Prefer the session id the harness passes on stdin; fall back to the transcript
     # filename stem (verified to equal CLAUDE_CODE_SESSION_ID, which log_claim.py stamps).
     session_id = hook_data.get("session_id") or (Path(transcript_path).stem
                                                   if transcript_path else "")
+
+    # Promise check (opt-in, warn only). It needs the transcript to see what changed, so a
+    # message-only input (Codex with no transcript) skips it. Its text is shown on its own
+    # when the done-claim check has nothing to say, and added to that check's message
+    # otherwise. It never turns a pass into a block.
+    promise_note = ""
+    promise_mode = _promise_mode()
+    if transcript_path and promise_mode != "off":
+        promise_note = _promise_note(message, transcript_path, session_id,
+                                     strict=promise_mode == "strict")
+    promise_tail = f"\n\n{promise_note}" if promise_note else ""
+
+    claims = find_claims(message)
+    if not claims:
+        _ok_or_note(promise_note)
+
     evidence = _evidence_mode()
     log_ok = run_ok = True
     narrow_only = False
@@ -2065,7 +2312,7 @@ def main():
         narrow_only = ((scope == _RUN_NARROW and _universal_claim(message))
                        or (scope == _RUN_FILES and _universal_claim(message, True)))
     if log_ok and run_ok and not narrow_only:
-        emit_ok()
+        _ok_or_note(promise_note)
 
     bullets = "\n".join(f'  - "{p}"' for p in claims)
     if narrow_only:
@@ -2081,7 +2328,7 @@ def main():
             + ("A matching log_claim.py entry is also required (both mode).\n"
                if evidence == "both" and not log_ok else "")
             + f"\nOverride: CLAIM_CHECK_ENFORCE_MODE=warn or =off"
-        )
+        ) + promise_tail
         if mode == "warn":
             emit_warn(reason)
         emit_block(reason)
@@ -2104,7 +2351,7 @@ def main():
             + ("A matching log_claim.py entry is also required (both mode).\n"
                if evidence == "both" and not log_ok else "")
             + f"\nOverride: CLAIM_CHECK_ENFORCE_MODE=warn or =off"
-        )
+        ) + promise_tail
         if mode == "warn":
             emit_warn(reason)
         emit_block(reason)
@@ -2123,7 +2370,7 @@ def main():
         f"  2. Only if it genuinely passed, record the evidence for this specific claim.\n"
         f"These checks do not establish that verification occurred.\n\n"
         f"Override: CLAIM_CHECK_ENFORCE_MODE=warn or =off"
-    )
+    ) + promise_tail
 
     if mode == "warn":
         emit_warn(reason)
