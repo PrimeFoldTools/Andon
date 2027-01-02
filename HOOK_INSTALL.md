@@ -165,6 +165,48 @@ The hook checks the text of the turn's final assistant message. It gets that tex
 
 In `tool` / `both` mode the transcript is still read for the recorded verification run in both cases.
 
+## 7. Optional: the promise check (`CLAIM_CHECK_PROMISE=warn`)
+
+The case: the agent says "I found the cause and fixed it, this won't happen again", and the only thing it changed was a note to itself. The promise is the false "done" (issue #43, ledger entry D-020).
+
+```json
+"command": "CLAIM_CHECK_ENFORCE_MODE=warn CLAIM_CHECK_PROMISE=warn python3 /ABSOLUTE/PATH/TO/.claude/hooks/claim_check_hook.py"
+```
+
+- `warn`: warns when the final message makes a prevention promise and, since the last prompt the person typed, this session changed **only notes** (`.md`, `.markdown`, `.rst`, and `LICENSE`-style files).
+- `strict`: also warns when **no file changed at all**. Use it if your agent saves notes through a memory tool, not a file edit. Expect more false alarms: in a replay of the maintainer's sessions, every no-change hit was a plan or a proposal.
+- Blank, `off`, `0`, `false`, `no`: off (the default). Any other value is read as `warn`.
+
+The promise check itself only ever warns. It works with every `CLAIM_CHECK_EVIDENCE` setting, and `CLAIM_CHECK_ENFORCE_MODE=off` turns it off with the rest. When the done-claim check also has something to say, the promise note is added to that message, and that message warns or blocks exactly as it would have without the note.
+
+What it reads as a promise (the list is short on purpose):
+
+- "won't / will not / can't / cannot / shouldn't happen again", "won't recur", "won't ever happen again"
+- a purpose clause: "so this never happens again", "so it doesn't recur", "so this doesn't happen again"
+- "I won't make this mistake again", "I will not repeat that mistake"
+
+What stays quiet:
+
+- a question ("Will this happen again?")
+- a promise inside code, a blockquote or double quotes
+- the honest version, with the hedge in the same sentence: "I can't guarantee this won't happen again", "a note doesn't guarantee this won't happen again", "this won't happen again, though I can't promise it"
+- a statement of fact with no "so": "the crash does not recur on Python 3.12"
+
+What counts as a change, and so makes it quiet: an `Edit`, `MultiEdit`, `Write` or `NotebookEdit` call on a non-note file; a Bash command that may write; and a call to a helper agent (`Agent`, `Task`), because a helper's edits are written to its own transcript file.
+
+Limits:
+
+- It reads **tool calls**, not whether a change works, and not the call's result. Any code edit makes it quiet, including one that was refused or failed, and one that does nothing to stop the mistake.
+- A note written by a Bash command (`echo ... >> notes.md`) is read as a change, so the check stays quiet.
+- A promise worded outside the list is not seen: "From now on I will always check", "to prevent this from happening again".
+- A hedge about something else in the same sentence silences a real promise ("I'm not sure why it broke, but this won't happen again"). So does a question later in the same sentence.
+- A plan can set it off: "I'll add a test so this can't happen again" after editing only a design note.
+- It needs the session transcript. With no transcript (Codex can pass none) it is skipped. If the harness has not yet written the current turn to the transcript when the hook runs, it reads the turn before.
+- The window starts at the last prompt the person typed. Background-task notices, subagent hand-backs, compaction summaries and harness-injected records do not start a new window. Those record shapes were read off Claude Code transcripts from late 2026; other harnesses and versions are not checked.
+- It does not track whether the mistake came back. Nothing here does yet.
+
+To check its guards: `python3 scripts/mutation_check_promise.py` breaks each one and confirms a test fails.
+
 ## Known limitations
 
 - The claim-check hook verifies that a **fresh verification entry exists** (or, with `CLAIM_CHECK_EVIDENCE=tool`, a recorded passing run) — it does not semantically prove the exact claim. It's a forcing function + audit trail, not cryptographic proof.

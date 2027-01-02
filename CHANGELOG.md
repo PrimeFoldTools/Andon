@@ -6,6 +6,22 @@ of the doctrine in [`docs/THE_OPERATORS_CODE.md`](docs/THE_OPERATORS_CODE.md).
 
 ## Unreleased
 
+- **New, opt-in, warn only: the promise check (`CLAIM_CHECK_PROMISE=warn`).** Reported
+  in issue #43: the agent says "I found the cause and fixed it, this won't happen
+  again", and the only thing it changed was a note to itself. That sentence is not a
+  done-claim, so nothing asked for evidence. With the setting on, the hook warns when
+  the final message makes a prevention promise and, since the last prompt the person
+  typed, the session edited only notes (`.md`, `.markdown`, `.rst`). `=strict` also
+  warns when no file changed at all. It never blocks. Off by default; existing setups
+  are unchanged. Limits: it reads tool calls, not whether a change works; any code
+  edit, writing Bash command or helper-agent call makes it quiet; a promise worded
+  outside its short list is not seen. Replayed on the maintainer's own sessions (12,456
+  turns) it warns 4 times, all 4 the reported defect, with wordings tuned on those same
+  sessions, so that is not an independent test. One outside review (Gemini) found
+  false alarms on honest answers and two transcript-reading faults; fixed and pinned
+  before release. Details in `DEFECT_LEDGER.md` D-020 and `HOOK_INSTALL.md` section 7.
+  Tests: `hooks/tests/test_promise_note_only_20270102.py`; guards pinned by
+  `scripts/mutation_check_promise.py` (39 mutations).
 - **Tool evidence: a narrowed run no longer clears a claim about the whole.** In
   `CLAIM_CHECK_EVIDENCE=tool` and `both`, "All three instances are fixed" after
   `pytest -k first_instance` is now refused; before, any passing run cleared it. The
